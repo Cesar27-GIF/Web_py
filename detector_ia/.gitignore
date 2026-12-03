@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+
+# Datos y artefactos pesados (no se versionan)
+data/*
+!data/raw/
+data/raw/*/*
+!data/raw/*/.gitkeep
+modelos/*
+!modelos/.gitkeep
+resultados/*
+!resultados/.gitkeep
+*.pt
+*.pth
+data_v2/
+
+.env.twilio

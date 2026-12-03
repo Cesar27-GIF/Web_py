@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>¿Real o IA? · Detector de imágenes</title>
+<style>
+  :root {
+    --fondo:#0d0d0c; --capa:#161614; --linea:#2a2a26; --texto:#f1eee6; --suave:#9a978c;
+    --real:#c8f23d; --ia:#ff5a36;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    --sans: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html { background:var(--fondo); }
+  body { margin:0; font-family:var(--sans); color:var(--texto); background:var(--fondo);
+         -webkit-font-smoothing:antialiased; line-height:1.45; }
+  main { max-width:1040px; margin:0 auto; padding:28px 20px 72px; }
+
+  header { display:flex; justify-content:space-between; align-items:baseline; gap:16px;
+           font-family:var(--mono); font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--suave); }
+  header b { color:var(--texto); font-weight:600; }
+  header i { display:inline-block; width:.6em; height:.6em; background:var(--real); border-radius:50%; margin-right:.6em; }
+
+  h1 { font-size:clamp(2.6rem, 9vw, 6rem); line-height:.95; letter-spacing:-.04em; font-weight:700; margin:56px 0 18px; }
+  h1 em { font-style:normal; color:var(--ia); }
+  .sub { max-width:34em; color:var(--suave); font-size:1.05rem; margin:0 0 40px; }
+
+  .zona { position:relative; display:flex; flex-direction:column; justify-content:center; gap:6px; min-height:180px;
+          padding:32px; cursor:pointer; background:var(--capa); transition:background .2s; }
+  .zona::before, .zona::after, .zona span.c1, .zona span.c2 { content:""; position:absolute; width:18px; height:18px;
+          border:2px solid var(--texto); transition:all .2s; pointer-events:none; }
+  .zona::before { top:10px; left:10px; border-right:0; border-bottom:0; }
+  .zona::after { bottom:10px; right:10px; border-left:0; border-top:0; }
+  .zona span.c1 { top:10px; right:10px; border-left:0; border-bottom:0; }
+  .zona span.c2 { bottom:10px; left:10px; border-right:0; border-top:0; }
+  .zona:hover, .zona.sobre, .zona:focus-within { background:#1d1d1a; }
+  .zona:hover::before, .zona.sobre::before, .zona:focus-within::before { top:16px; left:16px; border-color:var(--real); }
+  .zona:hover::after, .zona.sobre::after, .zona:focus-within::after { bottom:16px; right:16px; border-color:var(--real); }
+  .zona:hover span.c1, .zona.sobre span.c1, .zona:focus-within span.c1 { top:16px; right:16px; border-color:var(--real); }
+  .zona:hover span.c2, .zona.sobre span.c2, .zona:focus-within span.c2 { bottom:16px; left:16px; border-color:var(--real); }
+  .zona strong { font-size:1.35rem; letter-spacing:-.01em; }
+  .zona small { font-family:var(--mono); font-size:.78rem; color:var(--suave); }
+  input[type=file] { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; }
+
+  .carga { display:none; height:2px; margin-top:14px; background:var(--linea); overflow:hidden; }
+  .carga.visible { display:block; }
+  .carga::after { content:""; display:block; height:100%; width:30%; background:var(--real); animation:corre 1s ease-in-out infinite; }
+  @keyframes corre { from { transform:translateX(-100%); } to { transform:translateX(340%); } }
+  .estado { display:none; font-family:var(--mono); font-size:.8rem; color:var(--suave); margin-top:8px; }
+  .estado.visible { display:block; }
+
+  .error { display:none; margin-top:14px; border-left:3px solid var(--ia); padding:10px 14px; background:#2a1511; color:#ffd2c7; }
+
+  .resultado { display:none; margin-top:44px; grid-template-columns:1.05fr 1fr; gap:40px; align-items:start; }
+  .resultado.visible { display:grid; }
+  .foto { background:var(--capa); padding:10px; }
+  .foto img { width:100%; display:block; max-height:72vh; object-fit:contain; background:#000; }
+  .interruptor { display:flex; align-items:center; gap:10px; padding:12px 4px 4px; color:var(--suave); font-size:.85rem; cursor:pointer; }
+  .interruptor input { accent-color:var(--real); width:16px; height:16px; }
+  .leyenda { font-family:var(--mono); font-size:.72rem; color:var(--suave); padding:0 4px 4px 30px; }
+
+  .etiqueta { font-family:var(--mono); font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--suave); }
+  .veredicto { font-size:clamp(2rem, 5vw, 3.2rem); line-height:1; letter-spacing:-.035em; font-weight:700; margin:8px 0 0; }
+  .cifra { font-size:clamp(5rem, 16vw, 9rem); line-height:.9; letter-spacing:-.06em; font-weight:700; margin:10px 0 4px;
+           font-variant-numeric:tabular-nums; }
+  .cifra sup { font-size:.3em; letter-spacing:0; vertical-align:top; margin-left:.1em; color:var(--suave); font-weight:500; }
+  .barra { margin:18px 0 0; }
+  .barra .fila { display:flex; justify-content:space-between; font-family:var(--mono); font-size:.8rem; margin-bottom:6px; }
+  .barra .pista { height:6px; background:var(--linea); }
+  .barra .relleno { height:100%; width:0; transition:width .7s cubic-bezier(.2,.8,.2,1); }
+  .meta { font-family:var(--mono); font-size:.75rem; color:var(--suave); margin-top:24px; }
+
+  h2 { font-family:var(--mono); font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; font-weight:500;
+       color:var(--suave); margin:64px 0 12px; padding-bottom:10px; border-bottom:1px solid var(--linea); }
+  ul#historial { list-style:none; padding:0; margin:0; }
+  ul#historial li { display:grid; grid-template-columns:44px 1fr auto; gap:14px; align-items:center; padding:10px 0;
+                    border-bottom:1px solid var(--linea); font-size:.92rem; }
+  ul#historial img { width:44px; height:44px; object-fit:cover; }
+  ul#historial .nom { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  ul#historial .res { font-family:var(--mono); font-size:.8rem; white-space:nowrap; }
+  .vacio { color:var(--suave); font-size:.9rem; padding:6px 0; }
+
+  footer { margin-top:56px; max-width:44em; color:var(--suave); font-size:.82rem; }
+
+  :focus-visible { outline:2px solid var(--real); outline-offset:3px; }
+  @media (max-width:760px) { .resultado.visible { grid-template-columns:1fr; gap:28px; } h1 { margin-top:36px; } }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header><span><i></i><b>Detector</b> · imágenes</span><span>real / IA</span></header>
+
+  <h1>¿Real o<br><em>generada?</em></h1>
+  <p class="sub">Sube una imagen y el modelo la revisa a resolución nativa, tesela por tesela, buscando las huellas que deja la IA.</p>
+
+  <label class="zona" id="zona">
+    <span class="c1"></span><span class="c2"></span>
+    <strong>Suelta una imagen aquí o toca para elegirla</strong>
+    <small>JPG · PNG · WebP · máx. 8 MB · en el celular abre la cámara</small>
+    <input type="file" id="archivo" accept="image/*">
+  </label>
+  <div class="carga" id="carga"></div>
+  <div class="estado" id="estado" role="status">Analizando…</div>
+  <div class="error" id="error" role="alert"></div>
+
+  <section class="resultado" id="resultado" aria-live="polite">
+    <div class="foto">
+      <img id="imagen" alt="Imagen analizada">
+      <label class="interruptor"><input type="checkbox" id="verMapa" checked> Mostrar mapa de teselas</label>
+      <div class="leyenda">rojo = parece IA · verde = parece real</div>
+    </div>
+    <div>
+      <div class="etiqueta">Veredicto</div>
+      <p class="veredicto" id="veredicto"></p>
+      <div class="cifra" id="cifra"></div>
+      <div class="etiqueta">de probabilidad</div>
+      <div id="barras"></div>
+      <p class="meta" id="meta"></p>
+    </div>
+  </section>
+
+  <h2>Historial</h2>
+  <ul id="historial"><li class="vacio" id="vacio" style="display:block;border:0">Aún no has analizado nada.</li></ul>
+
+  <footer>Es una herramienta de apoyo: devuelve una probabilidad, no una certeza. Puede fallar con generadores nuevos, ilustraciones o imágenes muy comprimidas. No la uses para acusar a nadie.</footer>
+</main>
+
+<script>
+const ETIQUETAS = { real: "Real", ia: "Generada por IA", gan: "Generada por GAN", difusion: "Generada por difusión" };
+const COLORES = { real: "var(--real)", ia: "var(--ia)", gan: "var(--ia)", difusion: "var(--ia)" };
+const $ = (id) => document.getElementById(id);
+let original = null, mapa = null;
+
+function mostrarError(msg) { const e = $("error"); e.textContent = msg; e.style.display = msg ? "block" : "none"; }
+function pct(x) { return (x * 100).toFixed(1) + " %"; }
+function cargando(on) { $("carga").classList.toggle("visible", on); $("estado").classList.toggle("visible", on); }
+
+function pintar(datos) {
+  $("veredicto").textContent = ETIQUETAS[datos.clase] || datos.clase;
+  $("veredicto").style.color = COLORES[datos.clase] || "inherit";
+  $("cifra").innerHTML = Math.round(datos.confianza * 100) + "<sup>%</sup>";
+  const cont = $("barras");
+  cont.replaceChildren();
+  Object.entries(datos.probabilidades).sort((a, b) => b[1] - a[1]).forEach(([c, p]) => {
+    const barra = document.createElement("div"); barra.className = "barra";
+    const fila = document.createElement("div"); fila.className = "fila";
+    const n = document.createElement("span"); n.textContent = ETIQUETAS[c] || c;
+    const v = document.createElement("span"); v.textContent = pct(p);
+    fila.append(n, v);
+    const pista = document.createElement("div"); pista.className = "pista";
+    const rel = document.createElement("div"); rel.className = "relleno";
+    rel.style.background = COLORES[c] || "var(--texto)";
+    pista.append(rel); barra.append(fila, pista); cont.append(barra);
+    requestAnimationFrame(() => { rel.style.width = (p * 100) + "%"; });
+  });
+  $("meta").textContent = datos.ms + " ms · teselas a resolución nativa";
+}
+
+function actualizarImagen() {
+  $("imagen").src = ($("verMapa").checked && mapa) ? mapa : original;
+}
+
+function agregarHistorial(nombre, datos, miniatura) {
+  $("vacio").style.display = "none";
+  const li = document.createElement("li");
+  const img = document.createElement("img"); img.src = miniatura; img.alt = "";
+  const nom = document.createElement("span"); nom.className = "nom"; nom.textContent = nombre;
+  const res = document.createElement("span"); res.className = "res";
+  res.style.color = COLORES[datos.clase] || "inherit";
+  res.textContent = (ETIQUETAS[datos.clase] || datos.clase) + " · " + pct(datos.confianza);
+  li.append(img, nom, res);
+  $("historial").prepend(li);
+}
+
+async function analizar(archivo) {
+  mostrarError("");
+  cargando(true);
+  const fd = new FormData(); fd.append("archivo", archivo);
+  try {
+    const r = await fetch("/analizar", { method: "POST", body: fd });
+    const datos = await r.json();
+    if (!r.ok) { mostrarError(datos.error || "Error al analizar la imagen."); return; }
+    if (original) URL.revokeObjectURL(original);
+    original = URL.createObjectURL(archivo);
+    mapa = datos.gradcam;
+    $("resultado").classList.add("visible");
+    pintar(datos); actualizarImagen();
+    agregarHistorial(archivo.name || "imagen", datos, original);
+  } catch (e) {
+    mostrarError("No se pudo contactar con el servidor.");
+  } finally {
+    cargando(false);
+  }
+}
+
+$("archivo").addEventListener("change", (e) => { if (e.target.files[0]) analizar(e.target.files[0]); e.target.value = ""; });
+$("verMapa").addEventListener("change", actualizarImagen);
+const zona = $("zona");
+["dragenter", "dragover"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("sobre"); }));
+["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
+zona.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) analizar(f); });
+</script>
+</body>
+</html>

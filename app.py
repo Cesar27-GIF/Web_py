@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import os
 import socket
 import sys
@@ -18,6 +19,8 @@ from ensayo import obtener_ensayo
 from algoritmo import obtener_info_algoritmos, obtener_infografia
 
 app = Flask(__name__, template_folder='.')
+mimetypes.add_type('text/javascript', '.mjs')  # onnxruntime-web importa su .mjs como módulo
+mimetypes.add_type('application/wasm', '.wasm')
 
 # Configuración básica
 app.config['JSON_AS_ASCII'] = False

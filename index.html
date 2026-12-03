@@ -14,6 +14,70 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
     <style>
+/* Detector de imágenes IA: estilos aislados bajo .det para no chocar con el portal */
+.det { --fondo:#0d0d0c; --capa:#161614; --linea:#2a2a26; --texto:#f1eee6; --suave:#9a978c; --real:#c8f23d; --ia:#ff5a36;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  background:var(--fondo); color:var(--texto); border-radius:20px; padding:clamp(20px,4vw,44px); line-height:1.45;
+  font-family:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif; }
+.det * { box-sizing:border-box; }
+.det .cab { display:flex; justify-content:space-between; gap:16px; font-family:var(--mono); font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--suave); }
+.det .cab b { color:var(--texto); font-weight:600; }
+.det .cab i { display:inline-block; width:.6em; height:.6em; background:var(--real); border-radius:50%; margin-right:.6em; }
+.det h2.tit { font-size:clamp(2.4rem,8vw,5rem); line-height:.95; letter-spacing:-.04em; font-weight:700; margin:40px 0 16px; color:var(--texto); }
+.det h2.tit em { font-style:normal; color:var(--ia); }
+.det .sub { max-width:34em; color:var(--suave); font-size:1.02rem; margin:0 0 32px; }
+.det .zona { position:relative; display:flex; flex-direction:column; justify-content:center; gap:6px; min-height:170px; padding:30px; cursor:pointer; background:var(--capa); transition:background .2s; }
+.det .zona::before,.det .zona::after,.det .zona .c1,.det .zona .c2 { content:""; position:absolute; width:18px; height:18px; border:2px solid var(--texto); transition:all .2s; pointer-events:none; }
+.det .zona::before { top:10px; left:10px; border-right:0; border-bottom:0; }
+.det .zona::after { bottom:10px; right:10px; border-left:0; border-top:0; }
+.det .zona .c1 { top:10px; right:10px; border-left:0; border-bottom:0; }
+.det .zona .c2 { bottom:10px; left:10px; border-right:0; border-top:0; }
+.det .zona:hover,.det .zona.sobre,.det .zona:focus-within { background:#1d1d1a; }
+.det .zona:hover::before,.det .zona.sobre::before,.det .zona:focus-within::before { top:16px; left:16px; border-color:var(--real); }
+.det .zona:hover::after,.det .zona.sobre::after,.det .zona:focus-within::after { bottom:16px; right:16px; border-color:var(--real); }
+.det .zona:hover .c1,.det .zona.sobre .c1,.det .zona:focus-within .c1 { top:16px; right:16px; border-color:var(--real); }
+.det .zona:hover .c2,.det .zona.sobre .c2,.det .zona:focus-within .c2 { bottom:16px; left:16px; border-color:var(--real); }
+.det .zona strong { font-size:1.3rem; letter-spacing:-.01em; }
+.det .zona small { font-family:var(--mono); font-size:.78rem; color:var(--suave); }
+.det input[type=file] { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; }
+.det .carga { display:none; height:2px; margin-top:14px; background:var(--linea); overflow:hidden; }
+.det .carga.visible { display:block; }
+.det .carga::after { content:""; display:block; height:100%; width:30%; background:var(--real); animation:det-corre 1s ease-in-out infinite; }
+@keyframes det-corre { from { transform:translateX(-100%); } to { transform:translateX(340%); } }
+.det .estado { display:none; font-family:var(--mono); font-size:.8rem; color:var(--suave); margin-top:8px; }
+.det .estado.visible { display:block; }
+.det .error { display:none; margin-top:14px; border-left:3px solid var(--ia); padding:10px 14px; background:#2a1511; color:#ffd2c7; }
+.det .resultado { display:none; margin-top:40px; grid-template-columns:1.05fr 1fr; gap:36px; align-items:start; }
+.det .resultado.visible { display:grid; }
+.det .foto { background:var(--capa); padding:10px; }
+.det .foto img { width:100%; display:block; max-height:70vh; object-fit:contain; background:#000; }
+.det .interruptor { display:flex; align-items:center; gap:10px; padding:12px 4px 4px; color:var(--suave); font-size:.85rem; cursor:pointer; }
+.det .interruptor input { accent-color:var(--real); width:16px; height:16px; margin:0; }
+.det .leyenda { font-family:var(--mono); font-size:.72rem; color:var(--suave); padding:0 4px 4px 30px; }
+.det .etiqueta { font-family:var(--mono); font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--suave); }
+.det .veredicto { font-size:clamp(2rem,5vw,3.2rem); line-height:1; letter-spacing:-.035em; font-weight:700; margin:8px 0 0; }
+.det .cifra { font-size:clamp(5rem,15vw,8.5rem); line-height:.9; letter-spacing:-.06em; font-weight:700; margin:10px 0 4px; font-variant-numeric:tabular-nums; }
+.det .cifra sup { font-size:.3em; letter-spacing:0; vertical-align:top; margin-left:.1em; color:var(--suave); font-weight:500; }
+.det .barra { margin:18px 0 0; }
+.det .barra .fila { display:flex; justify-content:space-between; font-family:var(--mono); font-size:.8rem; margin-bottom:6px; }
+.det .barra .pista { height:6px; background:var(--linea); }
+.det .barra .relleno { height:100%; width:0; transition:width .7s cubic-bezier(.2,.8,.2,1); }
+.det .meta { font-family:var(--mono); font-size:.75rem; color:var(--suave); margin-top:24px; }
+.det h3.hist { font-family:var(--mono); font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; font-weight:500; color:var(--suave); margin:52px 0 12px; padding-bottom:10px; border-bottom:1px solid var(--linea); }
+.det ul.historial { list-style:none; padding:0; margin:0; }
+.det ul.historial li { display:grid; grid-template-columns:44px 1fr auto; gap:14px; align-items:center; padding:10px 0; border-bottom:1px solid var(--linea); font-size:.92rem; }
+.det ul.historial img { width:44px; height:44px; object-fit:cover; }
+.det ul.historial .nom { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.det ul.historial .res { font-family:var(--mono); font-size:.8rem; white-space:nowrap; }
+.det .vacio { display:block !important; color:var(--suave); font-size:.9rem; border:0 !important; }
+.det .pie { margin-top:36px; max-width:46em; color:var(--suave); font-size:.82rem; }
+.det :focus-visible { outline:2px solid var(--real); outline-offset:3px; }
+@media (max-width:760px) { .det .resultado.visible { grid-template-columns:1fr; gap:26px; } .det h2.tit { margin-top:28px; } }
+@media (prefers-reduced-motion:reduce) { .det * { animation:none !important; transition:none !important; } }
+
+    </style>
+
+    <style>
         :root {
             --primary: #0284c7;
             --primary-dark: #0369a1;
@@ -1118,6 +1182,11 @@
                             <i class="fa-solid fa-shapes me-1 text-dark"></i>ML for Kids
                         </button>
                     </li>
+                    <li>
+                        <button class="nav-link" id="btn-detector" onclick="mostrarSeccion('detector')">
+                            <i class="fa-solid fa-image me-1" style="color:#ff5a36;"></i>Detector IA
+                        </button>
+                    </li>
                 </ul>
             </div>
 
@@ -1137,6 +1206,7 @@
                     <li><button class="nav-link" onclick="navMobile('ml')"><i class="fa-solid fa-brain text-success"></i>Machine Learning</button></li>
                     <li><button class="nav-link" onclick="navMobile('ensayo')"><i class="fa-solid fa-scale-balanced text-secondary"></i>Ensayo Ético</button></li>
                     <li><button class="nav-link" onclick="navMobile('ml4k')"><i class="fa-solid fa-shapes text-dark"></i>ML for Kids</button></li>
+                    <li><button class="nav-link" onclick="navMobile('detector')"><i class="fa-solid fa-image" style="color:#ff5a36;"></i>Detector IA</button></li>
                 </ul>
             </div>
         </div>
@@ -4884,6 +4954,51 @@ print(f&#34;Pesos de coeficientes aprendidos: {modelo.coef_}&#34;)
         </div>
     </section>
 
+    <!-- ======================================================================= -->
+    <!-- APARTADO: DETECTOR DE IMÁGENES IA (real vs generada; corre en el navegador) -->
+    <!-- Código fuente del proyecto: carpeta detector_ia/                            -->
+    <!-- ======================================================================= -->
+    <section id="sec-detector" class="py-4 d-none">
+        <div class="container" style="max-width: 1040px;">
+            <div class="det">
+                <div class="cab"><span><i></i><b>Detector</b> &middot; imágenes</span><span>real / IA</span></div>
+                <h2 class="tit">¿Real o<br><em>generada?</em></h2>
+                <p class="sub">Sube una imagen y el modelo (ResNet18 entrenada con CNN) la revisa a resolución nativa, tesela por tesela, buscando las huellas que deja la IA. Todo ocurre en tu navegador: la imagen no se sube a ningún servidor.</p>
+
+                <label class="zona" id="det-zona">
+                    <span class="c1"></span><span class="c2"></span>
+                    <strong>Suelta una imagen aquí o toca para elegirla</strong>
+                    <small>JPG &middot; PNG &middot; WebP &middot; en el celular abre la cámara</small>
+                    <input type="file" id="det-archivo" accept="image/*">
+                </label>
+                <div class="carga" id="det-carga"></div>
+                <div class="estado" id="det-estado" role="status"></div>
+                <div class="error" id="det-error" role="alert"></div>
+
+                <section class="resultado" id="det-resultado" aria-live="polite">
+                    <div class="foto">
+                        <img id="det-imagen" alt="Imagen analizada">
+                        <label class="interruptor"><input type="checkbox" id="det-verMapa" checked> Mostrar mapa de teselas</label>
+                        <div class="leyenda">rojo = parece IA &middot; verde = parece real</div>
+                    </div>
+                    <div>
+                        <div class="etiqueta">Veredicto</div>
+                        <p class="veredicto" id="det-veredicto"></p>
+                        <div class="cifra" id="det-cifra"></div>
+                        <div class="etiqueta">de probabilidad</div>
+                        <div id="det-barras"></div>
+                        <p class="meta" id="det-meta"></p>
+                    </div>
+                </section>
+
+                <h3 class="hist">Historial</h3>
+                <ul class="historial" id="det-historial"><li class="vacio" id="det-vacio">Aún no has analizado nada.</li></ul>
+
+                <p class="pie">Es una herramienta de apoyo: devuelve una probabilidad, no una certeza. Puede fallar con generadores nuevos, ilustraciones, imágenes muy comprimidas o fotos de celular muy procesadas. No la uses para acusar a nadie.</p>
+            </div>
+        </div>
+    </section>
+
     <!-- PIE DE PÁGINA COMÚN A TODOS LOS APARTADOS (compacto) -->
     <footer class="text-center py-2 mt-auto">
         <div class="container">
@@ -4903,6 +5018,8 @@ print(f&#34;Pesos de coeficientes aprendidos: {modelo.coef_}&#34;)
                 <a href="javascript:void(0)" onclick="mostrarSeccion('ensayo')" class="text-decoration-none text-muted">Ensayo Ético (ensayo.py)</a>
                 <span>&bull;</span>
                 <a href="javascript:void(0)" onclick="mostrarSeccion('ml4k')" class="text-decoration-none text-muted">Clasificador ML for Kids</a>
+                <span>&bull;</span>
+                <a href="javascript:void(0)" onclick="mostrarSeccion('detector')" class="text-decoration-none text-muted">Detector de imágenes IA</a>
             </div>
             <p class="mb-0" style="font-size: 0.74rem;">
                 <span class="fw-semibold text-dark">Portal Académico de Inteligencia Artificial &bull; Cesar hessiel arevalo sanchez</span>
@@ -4915,11 +5032,14 @@ print(f&#34;Pesos de coeficientes aprendidos: {modelo.coef_}&#34;)
     <!-- Bootstrap 5.3 JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     
+    <!-- Detector de imágenes IA (onnxruntime-web, corre en el navegador) -->
+    <script src="static/detector/detector.js"></script>
+
     <!-- Script de Control de Navegación y Machine Learning Interactivo -->
     <script>
         // Función para cambiar de sección manteniendo un diseño unificado y reactivo
         function mostrarSeccion(sec) {
-            const secciones = ['glosario', 'timeline', 'clasificacion', 'algoritmos', 'dfs', 'ml', 'ensayo', 'ml4k'];
+            const secciones = ['glosario', 'timeline', 'clasificacion', 'algoritmos', 'dfs', 'ml', 'ensayo', 'ml4k', 'detector'];
             
             secciones.forEach(s => {
                 const elSec = document.getElementById('sec-' + s);

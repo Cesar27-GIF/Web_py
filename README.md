@@ -193,3 +193,10 @@ vercel --prod
 Universidad Tecnológica de Puebla (UTP)
 Área: Inteligencia Artificial y Sistemas Computacionales
 Contacto: utp0153205@alumno.utpuebla.edu.mx
+
+## Apartado «Detector IA» (real vs generada)
+
+- Pestaña **Detector IA** del portal. Corre **en el navegador** (onnxruntime-web): la imagen no se sube a ningún servidor, así que funciona en Vercel sin torch.
+- Modelo: `static/detector/modelo.onnx` (ResNet18 por teselas de 224 px a resolución nativa). Interfaz: `static/detector/detector.js` y `detector.css`.
+- Proyecto completo (entrenamiento, evaluación, tests, informe): carpeta `detector_ia/`. Está en `.vercelignore` para no engordar el despliegue.
+- Regenerar el modelo web: en `detector_ia/`, `python exportar_onnx.py modelos/parches.onnx` y copiarlo a `static/detector/modelo.onnx`.
