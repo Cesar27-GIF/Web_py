@@ -142,15 +142,23 @@ let sesion = null;
     return { base, pos, por, real, ia, ancho, alto, miniatura, ms: Math.round(performance.now() - t0), n };
   }
 
+  // Mapa de calor continuo: la probabilidad de cada zona se interpola por TODA la imagen (sin huecos entre zonas).
   function dibujarMapa(r) {
-    const c = lienzo(r.base.width, r.base.height), x = c.getContext("2d");
+    const W = r.base.width, H = r.base.height, paso = 8, gw = Math.ceil(W / paso), gh = Math.ceil(H / paso);
+    const calor = lienzo(gw, gh), cx = calor.getContext("2d"), datos = cx.createImageData(gw, gh);
+    const centros = r.pos.map(([x, y], i) => [x + PARCHE / 2, y + PARCHE / 2, r.por[i]]), eps = (PARCHE / 4) ** 2;
+    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+      const px = (gx + .5) * paso, py = (gy + .5) * paso;
+      let sw = 0, sp = 0;
+      for (const [zx, zy, p] of centros) { const w = 1 / Math.pow((px - zx) ** 2 + (py - zy) ** 2 + eps, 1.5); sw += w; sp += w * p; }
+      const p = sp / sw, o = (gy * gw + gx) * 4;
+      datos.data[o] = Math.round(255 * p); datos.data[o + 1] = Math.round(200 * (1 - p)); datos.data[o + 2] = 60; datos.data[o + 3] = 120;
+    }
+    cx.putImageData(datos, 0, 0);
+    const c = lienzo(W, H), x = c.getContext("2d");
     x.drawImage(r.base, 0, 0);
-    r.pos.forEach(([px, py], i) => {
-      const p = r.por[i];
-      x.fillStyle = `rgba(${Math.round(255 * p)},${Math.round(200 * (1 - p))},60,0.38)`;
-      x.fillRect(px, py, PARCHE, PARCHE);
-      x.strokeStyle = "rgba(255,255,255,0.5)"; x.strokeRect(px + .5, py + .5, PARCHE - 1, PARCHE - 1);
-    });
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+    x.drawImage(calor, 0, 0, W, H); // al ampliar se suaviza: cobertura total de la imagen
     return c.toDataURL("image/jpeg", 0.85);
   }
 
