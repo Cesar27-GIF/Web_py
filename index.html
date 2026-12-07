@@ -36,6 +36,11 @@
 .det button:hover { border-color:var(--acento); background:var(--capa); }
 .det .acciones { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0; }
 .det :focus-visible { outline:2px solid var(--acento); outline-offset:3px; }
+.det .escaner { margin-top:28px; background:var(--capa); border:1px solid var(--linea); border-radius:14px; padding:18px; } .det .escaner[hidden] { display:none; }
+.det .escaner-cab { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; font-size:.95rem; margin-bottom:12px; } .det .escaner-cab span { color:var(--suave); font-variant-numeric:tabular-nums; }
+.det .escaner canvas { display:block; max-width:100%; max-height:58vh; width:auto; height:auto; margin:0 auto; border-radius:8px; background:#000; }
+.det .escaner-barra { height:3px; background:var(--linea); border-radius:3px; margin-top:14px; overflow:hidden; } .det .escaner-barra i { display:block; height:100%; width:0; background:var(--acento); transition:width .15s linear; }
+.det .escaner-ley { margin:10px 0 0; color:var(--suave); font-size:.85rem; } .det .l-real { color:var(--real); } .det .l-ia { color:var(--ia); }
 .det .carga { display:none; height:3px; border-radius:3px; background:var(--linea); overflow:hidden; margin-top:16px; }
 .det .carga.visible, .det .estado.visible { display:block; }
 .det .carga::after { content:""; display:block; height:100%; width:var(--progreso,0%); background:var(--acento); transition:width .3s; }
@@ -5017,6 +5022,7 @@ print(f&#34;Pesos de coeficientes aprendidos: {modelo.coef_}&#34;)
   <div class="carga" id="det-carga"></div><div class="estado" id="det-estado" role="status">Revisando…</div><div class="error" id="det-error" role="alert"></div>
   <div class="aviso" id="det-avisoCalidad" hidden><span class="i i-warn" aria-hidden="true"></span>Esta imagen es pequeña o perdió calidad. El resultado puede fallar. Prueba con una imagen más clara.</div>
   <div class="aviso" id="det-avisoFoto" hidden><span class="i i-warn" aria-hidden="true"></span>Si tomaste una foto de una pantalla, el resultado puede fallar. Prueba con la imagen original.</div>
+  <section class="escaner" id="det-escaner" hidden aria-live="polite"><div class="escaner-cab"><b id="det-escanerTitulo">Revisando tu imagen zona por zona</b><span id="det-escanerTxt">Preparando…</span></div><canvas id="det-escanerLienzo" role="img" aria-label="Imagen siendo revisada zona por zona"></canvas><div class="escaner-barra"><i id="det-escanerBarra"></i></div><p class="escaner-ley">Cada cuadro es una zona de la imagen. <span class="l-real">Verde: parece real</span> · <span class="l-ia">Rojo: parece IA</span></p></section>
   <section class="resultado" id="det-resultado" aria-live="polite">
     <div class="foto"><img id="det-imagen" alt="Imagen revisada"><h2>¿Qué partes revisó?</h2><label class="interruptor"><input type="checkbox" id="det-verMapa" checked> Ver zonas revisadas</label><div class="leyenda">Rojo: parece IA · verde: parece real</div></div>
     <div class="resultado-info" id="det-tarjetaResultado"><div class="etiqueta">Resultado</div><p class="veredicto" id="det-veredicto"></p><div class="cifra" id="det-cifra"></div><div id="det-unidad"></div><div id="det-barras"></div><p>En el centro está la zona de duda.</p><div id="det-medidor" class="medidor" role="meter" aria-label="De real a creada por IA" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="det-marcador" class="marcador"></span></div><div class="escala"><span>Real</span><span>Zona de duda</span><span>Creada por IA</span></div><div class="explicacion"><h3>¿Qué significa esto?</h3><p id="det-explicacion"></p><p><strong>No es una prueba definitiva.</strong></p></div><p class="meta" id="det-meta"></p></div>

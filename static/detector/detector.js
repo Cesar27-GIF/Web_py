@@ -65,6 +65,47 @@ let sesion = null;
     return x2.getImageData(0, 0, PARCHE, PARCHE).data;
   }
 
+
+  // ---- Escáner visual: la imagen se recorre zona por zona y cada zona se colorea al terminar ----
+  const REDUCIDO = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const esc = { fondo: null, pos: [], por: [], actual: -1, k: 1, raf: 0 };
+  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+  function escDibujar(t) {
+    const c = $("escanerLienzo"), x = c.getContext("2d"), k = esc.k, S = PARCHE * k;
+    x.clearRect(0, 0, c.width, c.height); x.drawImage(esc.fondo, 0, 0, c.width, c.height);
+    x.fillStyle = "rgba(6,6,8,.5)"; x.fillRect(0, 0, c.width, c.height);
+    esc.pos.forEach(([px, py], i) => {
+      const X = px * k, Y = py * k, p = esc.por[i];
+      if (p !== undefined || i === esc.actual) { x.drawImage(esc.fondo, px, py, PARCHE, PARCHE, X, Y, S, S); }
+      if (p !== undefined) {
+        x.fillStyle = `rgba(${Math.round(255 * p)},${Math.round(200 * (1 - p))},60,.38)`; x.fillRect(X, Y, S, S);
+        x.strokeStyle = "rgba(255,255,255,.55)"; x.lineWidth = 1; x.strokeRect(X + .5, Y + .5, S - 1, S - 1);
+      } else if (i === esc.actual) {
+        x.strokeStyle = "#fff"; x.lineWidth = 2; x.strokeRect(X + 1, Y + 1, S - 2, S - 2);
+        if (!REDUCIDO) {
+          const by = Y + ((t % 650) / 650) * S, g = x.createLinearGradient(0, by - 14, 0, by + 2);
+          g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(1, "rgba(255,255,255,.85)");
+          x.fillStyle = g; x.fillRect(X, by - 14, S, 16);
+        }
+      } else { x.strokeStyle = "rgba(255,255,255,.2)"; x.lineWidth = 1; x.strokeRect(X + .5, Y + .5, S - 1, S - 1); }
+    });
+  }
+  function escBucle(t) { escDibujar(t); esc.raf = requestAnimationFrame(escBucle); }
+  function escIniciar(base, pos) {
+    const c = $("escanerLienzo"), w = Math.min(base.width, 900);
+    c.width = w; c.height = Math.round(base.height * w / base.width); esc.k = w / base.width;
+    Object.assign(esc, { fondo: base, pos, por: [], actual: -1 });
+    $("resultado").classList.remove("visible"); $("escaner").hidden = false;
+    try { $("escaner").scrollIntoView({ block: "center", behavior: REDUCIDO ? "auto" : "smooth" }); } catch (_) {}
+    $("escanerBarra").style.width = "0%"; $("escanerTxt").textContent = "Preparando…";
+    cancelAnimationFrame(esc.raf); esc.raf = requestAnimationFrame(escBucle);
+  }
+  function escZona(i, n) { esc.actual = i; $("escanerTxt").textContent = "Zona " + (i + 1) + " de " + n; $("escanerBarra").style.width = (i / n * 100) + "%"; }
+  async function escCerrar(final) {
+    if (final) { esc.actual = -1; $("escanerTxt").textContent = "Listo"; $("escanerBarra").style.width = "100%"; escDibujar(0); await pausa(REDUCIDO ? 0 : 700); }
+    cancelAnimationFrame(esc.raf); $("escaner").hidden = true;
+  }
+
   function softmax2(a, b) { const m = Math.max(a, b), ea = Math.exp(a - m), eb = Math.exp(b - m); return [ea / (ea + eb), eb / (ea + eb)]; }
 
   async function predecir(archivo) {
@@ -77,19 +118,26 @@ let sesion = null;
     const base = preparar(bmp); bmp.close();
     const pos = posiciones(base.width, base.height);
     const n = pos.length, plano = PARCHE * PARCHE;
-    const datos = new Float32Array(n * 3 * plano);
-    for (let i = 0; i < n; i++) {
-      const px = await tesela(base, pos[i][0], pos[i][1]);
-      const o = i * 3 * plano;
-      for (let k = 0; k < plano; k++) for (let c = 0; c < 3; c++) datos[o + c * plano + k] = (px[k * 4 + c] / 255 - MEDIA[c]) / STD[c];
-    }
-    const s = await obtenerSesion();
-    progreso("Analizando " + n + " zonas…");
-    await new Promise((r) => setTimeout(r, 30));
-    const salida = (await s.run({ x: new window.ort.Tensor("float32", datos, [n, 3, PARCHE, PARCHE]) })).logits.data;
+    const s = await obtenerSesion(); // el modelo se carga antes de empezar el escáner
+    escIniciar(base, pos);
     let m0 = 0, m1 = 0;
-    const por = [];
-    for (let i = 0; i < n; i++) { m0 += salida[i * 2] / n; m1 += salida[i * 2 + 1] / n; por.push(softmax2(salida[i * 2] / TEMPERATURA, salida[i * 2 + 1] / TEMPERATURA)[1]); }
+    const por = [], minZona = REDUCIDO ? 0 : Math.max(80, Math.round(1400 / n));
+    try {
+      for (let i = 0; i < n; i++) {
+        const tz = performance.now();
+        escZona(i, n);
+        await pausa(0); // deja pintar el cuadro de la zona actual
+        const px = await tesela(base, pos[i][0], pos[i][1]);
+        const datos = new Float32Array(3 * plano);
+        for (let k = 0; k < plano; k++) for (let c = 0; c < 3; c++) datos[c * plano + k] = (px[k * 4 + c] / 255 - MEDIA[c]) / STD[c];
+        const salida = (await s.run({ x: new window.ort.Tensor("float32", datos, [1, 3, PARCHE, PARCHE]) })).logits.data;
+        m0 += salida[0] / n; m1 += salida[1] / n;
+        const pz = softmax2(salida[0] / TEMPERATURA, salida[1] / TEMPERATURA)[1];
+        por.push(pz); esc.por[i] = pz;
+        const resto = minZona - (performance.now() - tz); if (resto > 0) await pausa(resto);
+      }
+    } catch (e) { await escCerrar(false); throw e; }
+    await escCerrar(true);
     const [real, ia] = softmax2(m0 / TEMPERATURA, m1 / TEMPERATURA);
     return { base, pos, por, real, ia, ancho, alto, miniatura, ms: Math.round(performance.now() - t0), n };
   }
