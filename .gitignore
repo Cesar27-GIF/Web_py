@@ -1,0 +1,7 @@
+.claude/
+.env
+.env.twilio
+__pycache__/
+.venv/
+detector_ia/fotos_qa/
+detector_ia/fotos_usuario/

@@ -1,21 +1,14 @@
-/* Detector de imágenes IA (real vs generada) — corre 100 % en el navegador con onnxruntime-web.
-   Mismo método que detector_ia/parches.py: teselas de 224x224 a resolución nativa (JPEG q90),
-   media de logits de todas las teselas -> probabilidad de IA. */
 (function () {
-  "use strict";
-  const PARCHE = 224, LADO_MAX = 1280, MAX_TESELAS = 24;
-  const MEDIA = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
-  const ORT_BASE = "static/detector/ort/"; // onnxruntime-web 1.20.1 autoalojado (sin depender de CDN)
-  const MODELO = "static/detector/modelo.onnx";
-  const ETIQUETAS = { real: "Real", ia: "Generada por IA" };
-  const COLORES = { real: "var(--real)", ia: "var(--ia)" };
-  const $ = (id) => document.getElementById(id);
-  let sesion = null, original = null, mapa = null;
+"use strict";
 
-  const pct = (x) => (x * 100).toFixed(1) + " %";
-  const error = (m) => { const e = $("det-error"); e.textContent = m; e.style.display = m ? "block" : "none"; };
-  const estado = (m) => { $("det-carga").classList.toggle("visible", !!m); const s = $("det-estado"); s.textContent = m; s.classList.toggle("visible", !!m); };
-
+const ETIQUETAS = { real: "Parece una foto real", ia: "Parece creada por IA", no_concluyente: "No estoy seguro" };
+const COLORES = { real: "var(--real)", ia: "var(--ia)", no_concluyente: "var(--duda)" };
+const $ = (id) => document.getElementById("det-" + id);
+const TEMPERATURA = 1.0, MARGEN_INCIERTO = 0.10;
+const PARCHE = 224, LADO_MAX = 1280, MAX_TESELAS = 24;
+const MEDIA = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+const ORT_BASE = "static/detector/ort/", MODELO = "static/detector/modelo.onnx";
+let sesion = null;
   function cargarOrt() {
     if (window.ort) return Promise.resolve();
     return new Promise((ok, mal) => {
@@ -27,13 +20,13 @@
 
   async function obtenerSesion() {
     if (sesion) return sesion;
-    estado("Cargando el modelo (43 MB, solo la primera vez)…");
+    progreso("Cargando el modelo…");
     await cargarOrt();
     window.ort.env.wasm.wasmPaths = new URL(ORT_BASE, document.baseURI).href; // import() exige URL absoluta
     window.ort.env.wasm.numThreads = 1;
     let r;
     try { r = await fetch(MODELO); } catch (e) {
-      throw new Error("no se pudo descargar el modelo. Abre el portal con «python app.py» (http://127.0.0.1:5000), no con doble clic en index.html.");
+      throw new Error("No se pudo cargar el modelo. Abre el portal con Iniciar_portal.bat e inténtalo de nuevo.");
     }
     if (!r.ok) throw new Error("no se encontró el modelo (" + r.status + ").");
     sesion = await window.ort.InferenceSession.create(new Uint8Array(await r.arrayBuffer()), { executionProviders: ["wasm"] });
@@ -68,7 +61,7 @@
     const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9)); // mismo JPEG q90 del entrenamiento
     const bmp = await createImageBitmap(blob);
     const c2 = lienzo(PARCHE, PARCHE), x2 = c2.getContext("2d");
-    x2.drawImage(bmp, 0, 0);
+    x2.drawImage(bmp, 0, 0); bmp.close();
     return x2.getImageData(0, 0, PARCHE, PARCHE).data;
   }
 
@@ -76,8 +69,12 @@
 
   async function predecir(archivo) {
     const t0 = performance.now();
-    const bmp = await createImageBitmap(archivo);
-    const base = preparar(bmp);
+    const bmp = await createImageBitmap(archivo, { imageOrientation: "from-image" });
+    const ancho = bmp.width, alto = bmp.height;
+    const mini = lienzo(Math.max(1, Math.round(ancho * Math.min(1, 96 / Math.max(ancho, alto)))), Math.max(1, Math.round(alto * Math.min(1, 96 / Math.max(ancho, alto)))));
+    mini.getContext("2d").drawImage(bmp, 0, 0, mini.width, mini.height);
+    const miniatura = mini.toDataURL("image/jpeg", .7);
+    const base = preparar(bmp); bmp.close();
     const pos = posiciones(base.width, base.height);
     const n = pos.length, plano = PARCHE * PARCHE;
     const datos = new Float32Array(n * 3 * plano);
@@ -87,14 +84,14 @@
       for (let k = 0; k < plano; k++) for (let c = 0; c < 3; c++) datos[o + c * plano + k] = (px[k * 4 + c] / 255 - MEDIA[c]) / STD[c];
     }
     const s = await obtenerSesion();
-    estado("Analizando " + n + " teselas…");
+    progreso("Analizando " + n + " zonas…");
     await new Promise((r) => setTimeout(r, 30));
     const salida = (await s.run({ x: new window.ort.Tensor("float32", datos, [n, 3, PARCHE, PARCHE]) })).logits.data;
     let m0 = 0, m1 = 0;
     const por = [];
-    for (let i = 0; i < n; i++) { m0 += salida[i * 2] / n; m1 += salida[i * 2 + 1] / n; por.push(softmax2(salida[i * 2], salida[i * 2 + 1])[1]); }
-    const [real, ia] = softmax2(m0, m1);
-    return { base, pos, por, real, ia, ms: Math.round(performance.now() - t0), n };
+    for (let i = 0; i < n; i++) { m0 += salida[i * 2] / n; m1 += salida[i * 2 + 1] / n; por.push(softmax2(salida[i * 2] / TEMPERATURA, salida[i * 2 + 1] / TEMPERATURA)[1]); }
+    const [real, ia] = softmax2(m0 / TEMPERATURA, m1 / TEMPERATURA);
+    return { base, pos, por, real, ia, ancho, alto, miniatura, ms: Math.round(performance.now() - t0), n };
   }
 
   function dibujarMapa(r) {
@@ -109,65 +106,120 @@
     return c.toDataURL("image/jpeg", 0.85);
   }
 
-  function pintar(r) {
-    const clase = r.ia >= 0.5 ? "ia" : "real", conf = Math.max(r.ia, r.real);
-    $("det-veredicto").textContent = ETIQUETAS[clase];
-    $("det-veredicto").style.color = COLORES[clase];
-    $("det-cifra").innerHTML = Math.round(conf * 100) + "<sup>%</sup>";
-    const cont = $("det-barras"); cont.replaceChildren();
-    [["real", r.real], ["ia", r.ia]].sort((a, b) => b[1] - a[1]).forEach(([c, p]) => {
-      const barra = document.createElement("div"); barra.className = "barra";
-      const fila = document.createElement("div"); fila.className = "fila";
-      const a = document.createElement("span"); a.textContent = ETIQUETAS[c];
-      const b = document.createElement("span"); b.textContent = pct(p);
-      fila.append(a, b);
-      const pista = document.createElement("div"); pista.className = "pista";
-      const rel = document.createElement("div"); rel.className = "relleno"; rel.style.background = COLORES[c];
-      pista.append(rel); barra.append(fila, pista); cont.append(barra);
-      requestAnimationFrame(() => { rel.style.width = p * 100 + "%"; });
-    });
-    $("det-meta").textContent = r.ms + " ms · " + r.n + " teselas a resolución nativa · en tu navegador";
-    return { clase, conf };
-  }
 
-  function historial(nombre, v, mini) {
-    $("det-vacio").style.display = "none";
-    const li = document.createElement("li");
-    const img = document.createElement("img"); img.src = mini; img.alt = "";
-    const nom = document.createElement("span"); nom.className = "nom"; nom.textContent = nombre;
-    const res = document.createElement("span"); res.className = "res"; res.style.color = COLORES[v.clase];
-    res.textContent = ETIQUETAS[v.clase] + " · " + pct(v.conf);
-    li.append(img, nom, res);
-    $("det-historial").prepend(li);
-  }
+const CLAVE = "detector_historial_v1";
+let original = null, mapa = null, stream = null, historial = [], cola = [], procesando = false;
+let total = 0, completadas = 0;
+try { const guardado = JSON.parse(localStorage.getItem(CLAVE) || "[]"); if (Array.isArray(guardado)) historial = guardado.slice(0, 50); } catch (_) { historial = []; }
+function mostrarError(msg) { const e = $("error"); e.textContent = msg; e.style.display = msg ? "block" : "none"; }
+function pct(x) { return (Number(x) * 100).toFixed(1) + " %"; }
+function cargando(on) { $("carga").classList.toggle("visible", on); $("estado").classList.toggle("visible", on); }
+function progreso(mensaje = "Revisando…") { $("estado").textContent = mensaje + " " + completadas + "/" + total; $("carga").style.setProperty("--progreso", (total ? completadas / total * 100 : 0) + "%"); }
+function guardar() { try { localStorage.setItem(CLAVE, JSON.stringify(historial)); } catch (_) { mostrarError("No se pudo guardar el historial en este dispositivo; sigue disponible durante esta sesión."); } }
+function pintar(datos, item) {
+  $("veredicto").textContent = "" + (ETIQUETAS[datos.clase] || datos.clase);
+  $("tarjetaResultado").dataset.clase = datos.clase;
+  $("veredicto").style.color = COLORES[datos.clase] || "inherit";
+  const dudoso = datos.clase === "no_concluyente";
+  $("cifra").replaceChildren(document.createTextNode(String(Math.round((dudoso ? datos.probabilidades.ia : datos.confianza) * 100))));
+  const sup = document.createElement("sup"); sup.textContent = "%"; $("cifra").append(sup);
+  $("unidad").textContent = dudoso ? "La imagen está en la zona de duda. No puedo distinguirla con seguridad." : `Estoy un ${Math.round(datos.confianza * 100)} % seguro de que ${datos.clase === "real" ? "es real" : "fue creada por IA"}.`;
+  $("explicacion").textContent = dudoso ? "Las señales no son suficientemente claras para decidir. Busca otras pistas o una fuente de confianza." : datos.clase === "real" ? "La imagen tiene señales que se parecen a las de una foto real. Comprueba también de dónde viene." : "La imagen tiene señales que se parecen a las de una imagen creada por IA. Comprueba también de dónde viene.";
+  const cont = $("barras"); cont.replaceChildren();
+  Object.entries(datos.probabilidades).sort((a, b) => b[1] - a[1]).forEach(([c, p]) => {
+    const barra = document.createElement("div"); barra.className = "barra";
+    const fila = document.createElement("div"); fila.className = "fila";
+    const n = document.createElement("span"); n.textContent = ETIQUETAS[c] || c;
+    const v = document.createElement("span"); v.textContent = pct(p); fila.append(n, v);
+    const pista = document.createElement("div"); pista.className = "pista";
+    const rel = document.createElement("div"); rel.className = "relleno"; rel.style.background = COLORES[c] || "var(--texto)";
+    pista.append(rel); barra.append(fila, pista); cont.append(barra); requestAnimationFrame(() => { rel.style.width = (p * 100) + "%"; });
+  });
+  const valor = Math.max(0, Math.min(100, Number(datos.probabilidades.ia) * 100));
+  $("medidor").setAttribute("aria-valuenow", valor.toFixed(1)); $("medidor").setAttribute("aria-valuetext", pct(datos.probabilidades.ia)); $("marcador").style.left = valor + "%";
+  $("meta").textContent = `Imagen: ${item.ancho} × ${item.alto} píxeles · ${(item.tamano / 1024).toFixed(1)} KB · ${item.formato} · ${datos.teselas} teselas · ${datos.ms} ms`;
+  $("avisoCalidad").hidden = !item.calidad; $("avisoFoto").hidden = !item.foto;
+}
+function actualizarImagen() { $("imagen").src = ($("verMapa").checked && mapa) ? mapa : original; }
+function seleccionar(item) { original = item.original || item.miniatura; mapa = item.mapa || null; $("resultado").classList.add("visible"); pintar(item.datos, item); actualizarImagen(); }
+function renderHistorial() {
+  const lista = $("historial"); lista.replaceChildren();
+  const vacio = document.createElement("li"); vacio.id = "det-vacio"; vacio.className = "vacio"; vacio.style.border = "0"; vacio.textContent = "Aún no has revisado ninguna imagen."; vacio.hidden = historial.length > 0; lista.append(vacio);
+  const cuentas = { ia: 0, real: 0, no_concluyente: 0 }, bins = Array(10).fill(0);
+  historial.forEach(item => {
+    const datos = item.datos; if (!datos || !datos.probabilidades) return;
+    if (datos.clase in cuentas) cuentas[datos.clase]++;
+    const indice = Math.max(0, Math.min(9, Math.floor(Number(datos.probabilidades.ia) * 10))); if (Number.isFinite(indice)) bins[indice]++;
+    const li = document.createElement("li"), boton = document.createElement("button"); boton.type = "button"; boton.className = "hist-boton"; boton.setAttribute("aria-label", "Ver resultado de " + item.nombre);
+    const img = document.createElement("img"); img.src = item.miniatura; img.alt = "";
+    const nom = document.createElement("span"); nom.className = "nom"; nom.textContent = item.nombre;
+    const res = document.createElement("span"); res.className = "res"; res.style.color = COLORES[datos.clase] || "inherit"; res.textContent = (ETIQUETAS[datos.clase] || datos.clase) + " · " + pct(datos.confianza);
+    boton.append(img, nom, res); boton.addEventListener("click", () => seleccionar(item)); li.append(boton); lista.append(li);
+  });
+  $("bloqueResumen").hidden = !historial.length;
+  const n = historial.length, q = (k, u, p) => `${k} ${k === 1 ? u : p}`;
+  $("resumen").textContent = [`Has revisado ${q(n, "Imagen", "Imágenes")}`, q(cuentas.real, "Real", "Reales"), `${cuentas.ia} de IA`, q(cuentas.no_concluyente, "Dudosa", "Dudosas")].join("\n");
+  const h = $("histograma"); h.replaceChildren(); const max = Math.max(1, ...bins);
+  bins.forEach((cantidad, i) => { const b = document.createElement("span"); b.style.height = (cantidad / max * 100) + "%"; const f = i <= 4 ? (4 - i) / 4 : (i - 5) / 4; b.style.background = `color-mix(in srgb, var(${i <= 4 ? "--real" : "--ia"}) ${Math.round(f * 100)}%, #77777d)`; b.title = `${i * 10}–${(i + 1) * 10} %: ${cantidad}`; h.append(b); });
+  h.setAttribute("aria-label", "Cantidad de imágenes en cada parte de la escala, de real a creada por IA: " + bins.join(", "));
+}
+async function analizar(archivo, foto = false) {
+  try {
+    if (archivo.size > 20 * 1024 * 1024) throw new Error("La imagen supera el límite de 20 MB.");
+    if (location.protocol === "file:") throw new Error("Abre el portal con Iniciar_portal.bat para analizar imágenes.");
+    const r = await predecir(archivo);
+    const clase = Number(Math.abs(r.ia - 0.5).toFixed(9)) < MARGEN_INCIERTO ? "no_concluyente" : (r.ia >= 0.5 ? "ia" : "real");
+    const datos = { clase, confianza: Math.max(r.real, r.ia), probabilidades: { real: r.real, ia: r.ia }, teselas: r.n, ms: r.ms };
+    const item = { nombre: archivo.name || "imagen", datos, miniatura: r.miniatura, ancho: r.ancho, alto: r.alto, tamano: archivo.size, formato: archivo.type || "desconocido", calidad: Math.min(r.ancho, r.alto) < 448 || (archivo.size < 60 * 1024 && r.ancho * r.alto > 500000) || /whatsapp/i.test(archivo.name || ""), foto, original: URL.createObjectURL(archivo), mapa: dibujarMapa(r) };
+    historial.unshift(item);
+    if (historial.length > 50) { const anterior = historial.pop(); if (anterior.original) URL.revokeObjectURL(anterior.original); }
+    seleccionar(item); renderHistorial();
+    try { localStorage.setItem(CLAVE, JSON.stringify(historial.map(({ original, mapa, ...resto }) => resto))); } catch (_) { mostrarError("No se pudo guardar el historial en este dispositivo; sigue disponible durante esta sesión."); }
+  } catch (e) { mostrarError((archivo.name || "Imagen") + ": " + (e.message || "No se pudo revisar la imagen. Prueba con otra imagen.")); }
+}
+async function encolar(archivos, foto = false) {
+  const nuevos = Array.from(archivos).filter(f => f && (f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name || "")));
+  if (!nuevos.length) { mostrarError("Ese archivo no es una imagen. Prueba con JPG, PNG o WebP."); return; }
+  mostrarError(""); if (!procesando) { total = 0; completadas = 0; } total += nuevos.length; cola.push(...nuevos.map(archivo => ({ archivo, foto })));
+  if (procesando) { progreso(); return; }
+  procesando = true; cargando(true); progreso();
+  while (cola.length) { const siguiente = cola.shift(); await analizar(siguiente.archivo, siguiente.foto); completadas++; progreso(); }
+  procesando = false; cargando(false); $("estado").classList.add("visible"); $("estado").textContent = `Finalizado · ${completadas}/${total}`;
+}
+async function leerEntrada(entrada) {
+  if (entrada.isFile) return new Promise(resolve => entrada.file(f => resolve([f]), () => resolve([])));
+  if (!entrada.isDirectory) return [];
+  const lector = entrada.createReader(), entradas = [];
+  while (true) { const lote = await new Promise(resolve => lector.readEntries(resolve, () => resolve([]))); if (!lote.length) break; entradas.push(...lote); }
+  return (await Promise.all(entradas.map(leerEntrada))).flat();
+}
+$("archivo").addEventListener("change", e => { encolar(e.target.files); e.target.value = ""; });
+$("pegarImagen").addEventListener("click", async () => {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.read) throw new Error();
+    const items = await navigator.clipboard.read(); const archivos = [];
+    for (const item of items) { const tipo = item.types.find(t => t.startsWith("image/")); if (tipo) archivos.push(new File([await item.getType(tipo)], "imagen-pegada.png", { type: tipo })); }
+    if (archivos.length) encolar(archivos); else mostrarError("No hay una imagen copiada. Copia una imagen y vuelve a intentarlo.");
+  } catch (_) { mostrarError("Para pegar una imagen, cópiala y pulsa Ctrl+V en esta página."); }
+});
+$("verMapa").addEventListener("change", actualizarImagen);
+const zona = $("zona");
+zona.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("archivo").click(); } });
+["dragenter", "dragover"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add("sobre"); }));
+["dragleave", "drop"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.remove("sobre"); }));
+zona.addEventListener("drop", async e => { const items = Array.from(e.dataTransfer.items || []); const entradas = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean); const archivos = entradas.length ? (await Promise.all(entradas.map(leerEntrada))).flat() : Array.from(e.dataTransfer.files); encolar(archivos); });
+document.addEventListener("paste", e => { if (document.getElementById("sec-detector").classList.contains("d-none")) return; const archivos = Array.from(e.clipboardData?.items || []).filter(i => i.type.startsWith("image/")).map(i => i.getAsFile()).filter(Boolean); if (archivos.length) { e.preventDefault(); encolar(archivos); } });
+function descargar(contenido, tipo, nombre) { const url = URL.createObjectURL(new Blob([contenido], { type: tipo })); const a = document.createElement("a"); a.href = url; a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+$("borrarHistorial").addEventListener("click", () => { historial.forEach(i => { if (i.original) URL.revokeObjectURL(i.original); }); historial = []; guardar(); renderHistorial(); $("resultado").classList.remove("visible"); $("avisoCalidad").hidden = true; $("avisoFoto").hidden = true; });
+$("exportarJSON").addEventListener("click", () => descargar(JSON.stringify(historial.map(({ original, mapa, ...resto }) => resto), null, 2), "application/json", "historial.json"));
+$("exportarCSV").addEventListener("click", () => { const filas = [["nombre", "clase", "confianza", "probabilidad_ia", "probabilidad_real", "ancho", "alto", "bytes", "formato", "teselas", "ms"]]; historial.forEach(i => filas.push([i.nombre, i.datos.clase, i.datos.confianza, i.datos.probabilidades.ia, i.datos.probabilidades.real, i.ancho, i.alto, i.tamano, i.formato, Array.isArray(i.datos.teselas) ? i.datos.teselas.length : (i.datos.teselas ?? ""), i.datos.ms])); const csv = filas.map(f => f.map(v => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n"); descargar("\ufeff" + csv, "text/csv;charset=utf-8", "historial.csv"); });
+function cerrarCamara() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $("vistaPrevia").srcObject = null; $("camara").hidden = true; }
+$("tomarFoto").addEventListener("click", async () => { cerrarCamara(); mostrarError(""); if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { mostrarError("La cámara necesita una conexión HTTPS o localhost y un navegador compatible."); return; } try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false }); $("vistaPrevia").srcObject = stream; $("camara").hidden = false; } catch (e) { mostrarError(e.name === "NotAllowedError" ? "Permiso de cámara denegado. Actívalo en el navegador." : "No se pudo abrir la cámara: " + (e.message || e.name)); cerrarCamara(); } });
+$("cancelarCamara").addEventListener("click", cerrarCamara);
+$("capturar").addEventListener("click", () => { const video = $("vistaPrevia"); if (!video.videoWidth || !video.videoHeight) { mostrarError("La cámara aún no está lista."); return; } const canvas = document.createElement("canvas"); canvas.width = video.videoWidth; canvas.height = video.videoHeight; canvas.getContext("2d").drawImage(video, 0, 0); cerrarCamara(); $("avisoFoto").hidden = false; canvas.toBlob(blob => { if (blob) encolar([new File([blob], "foto.jpg", { type: "image/jpeg" })], true); else mostrarError("No se pudo capturar la foto."); }, "image/jpeg", .9); });
+window.addEventListener("pagehide", cerrarCamara);
+renderHistorial();
 
-  function actualizarImagen() { $("det-imagen").src = $("det-verMapa").checked && mapa ? mapa : original; }
+$("avisoArchivo").hidden = location.protocol !== "file:";
 
-  async function analizar(archivo) {
-    error("");
-    if (!archivo.type.startsWith("image/")) { error("El archivo no es una imagen."); return; }
-    if (archivo.size > 20 * 1024 * 1024) { error("La imagen supera 20 MB."); return; }
-    try {
-      estado("Preparando la imagen…");
-      const r = await predecir(archivo);
-      if (original) URL.revokeObjectURL(original);
-      original = URL.createObjectURL(archivo);
-      mapa = dibujarMapa(r);
-      $("det-resultado").classList.add("visible");
-      const v = pintar(r); actualizarImagen();
-      historial(archivo.name || "imagen", v, original);
-    } catch (e) {
-      error("No se pudo analizar: " + (e && e.message ? e.message : e));
-    } finally { estado(""); }
-  }
-
-  function iniciar() {
-    const zona = $("det-zona"); if (!zona) return;
-    $("det-archivo").addEventListener("change", (e) => { if (e.target.files[0]) analizar(e.target.files[0]); e.target.value = ""; });
-    $("det-verMapa").addEventListener("change", actualizarImagen);
-    ["dragenter", "dragover"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("sobre"); }));
-    ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
-    zona.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) analizar(f); });
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
 })();
